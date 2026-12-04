@@ -63,6 +63,10 @@ button:focus-visible,select:focus-visible{outline:3px solid var(--accent);outlin
 .qopts{display:flex;flex-direction:column;gap:8px}
 .qopts:empty,.place:empty{display:none}
 .qopt{text-align:left;width:100%}
+#qFlag{width:132px;height:88px;border-radius:6px;box-shadow:0 2px 10px rgba(0,0,0,.28);align-self:flex-start}
+.qopts.flags{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.qopts.flags .qopt{height:auto;padding:8px;text-align:center}
+.qopt img{display:block;width:100%;max-width:132px;aspect-ratio:3/2;margin:0 auto;border-radius:4px;box-shadow:0 1px 4px rgba(0,0,0,.25)}
 .qopt.ok{background:var(--accent);color:#fff}
 .qopt.bad{opacity:.5;text-decoration:line-through}
 .qopt:disabled{cursor:default}
@@ -112,7 +116,7 @@ body:has(#intro:not([hidden])) :is(#mapbar,#card,#mapHint){visibility:hidden}
   <button class="chip" id="muteBtn" aria-label="Ses"></button>
 </div>
 <div class="hint" id="mapHint"><span data-i="hint1"></span><br><span data-i="hint2"></span></div>
-<div class="credit" id="credit"><span data-i="producer"></span><b>GÖKHAN ATALAR</b><br><small style="opacity:.6">v13</small></div>
+<div class="credit" id="credit"><span data-i="producer"></span><b>GÖKHAN ATALAR</b><br><small style="opacity:.6">v14</small></div>
 
 <div id="card" hidden>
   <div class="card-top">
@@ -168,6 +172,7 @@ body:has(#intro:not([hidden])) :is(#mapbar,#card,#mapHint){visibility:hidden}
     <div class="haz" id="qSub"></div>
     <div class="eyebrow" id="qNum"></div>
     <div class="place" id="qText"></div>
+    <img id="qFlag" alt="" hidden>
     <div class="qopts" id="qOpts"></div>
     <div class="btns" id="qBtns" hidden>
       <button class="btn primary" id="qGo"></button>
@@ -243,6 +248,12 @@ const STR={
  qNum:['Soru {n}/2','Question {n}/2','Frage {n}/2','Pregunta {n}/2','Question {n}/2'],
  qCap:['{c}: başkenti hangisi?','What is the capital of {c}?','Was ist die Hauptstadt von {c}?','¿Cuál es la capital de {c}?','Quelle est la capitale de ce pays : {c} ?'],
  qPlace:['{p} hangi ülkede?','Which country is {p} in?','In welchem Land liegt {p}?','¿En qué país está {p}?','Dans quel pays se trouve {p} ?'],
+ qCapRev:['{p} hangi ülkenin başkenti?','{p} is the capital of which country?','{p} ist die Hauptstadt welches Landes?','¿De qué país es capital {p}?','{p} est la capitale de quel pays ?'],
+ qFlag:['Bu bayrak hangi ülkenin?','Which country does this flag belong to?','Zu welchem Land gehört diese Flagge?','¿De qué país es esta bandera?','À quel pays appartient ce drapeau ?'],
+ qFlagPick:['{c} bayrağı hangisi?','Which one is the flag of {c}?','Welche ist die Flagge von {c}?','¿Cuál es la bandera de {c}?','Quel est le drapeau de ce pays : {c} ?'],
+ qIn:['{c}: bunlardan hangisi bu ülkede?','Which of these is in {c}?','Welcher dieser Orte liegt in {c}?','¿Cuál de estos lugares está en {c}?','Lequel de ces lieux se trouve dans ce pays : {c} ?'],
+ qSouth:['Bu ülkelerden hangisi Güney Yarımküre’de?','Which of these countries is in the Southern Hemisphere?','Welches dieser Länder liegt auf der Südhalbkugel?','¿Cuál de estos países está en el hemisferio sur?','Lequel de ces pays se trouve dans l’hémisphère sud ?'],
+ qNorth:['Bu ülkelerden hangisi Kuzey Yarımküre’de?','Which of these countries is in the Northern Hemisphere?','Welches dieser Länder liegt auf der Nordhalbkugel?','¿Cuál de estos países está en el hemisferio norte?','Lequel de ces pays se trouve dans l’hémisphère nord ?'],
  qCont:['{c} hangi kıtada?','Which continent is {c} in?','Auf welchem Kontinent liegt {c}?','¿En qué continente está {c}?','Sur quel continent se trouve ce pays : {c} ?'],
  qWin:['Bravo! 3 can kazandın.','Well done! You earned 3 lives.','Super! Du hast 3 Leben gewonnen.','¡Bien hecho! Has ganado 3 vidas.','Bravo ! Tu as gagné 3 vies.'],
  qLose:['Olmadı. Doğru cevap: {a}','Not quite. Correct answer: {a}','Leider falsch. Richtig ist: {a}','Casi. Respuesta correcta: {a}','Raté. Bonne réponse : {a}'],
@@ -1006,14 +1017,36 @@ function showBanner(c){const b=$('banner');$('bLvl').textContent=tx('lvl',{n:c.n
 
 // ---------- canlar bitince: 2 genel kültür sorusu ----------
 let quiz=null;
+// Soru havuzu: başkent, ters başkent, bayrak (iki yönlü), ünlü yer (iki yönlü), yarımküre, kıta.
+// Her açılışta havuzdan farklı 2 soru ve farklı yanlış şıklar seçilir; yanlış şıklar önce aynı kıtadan gelir.
+// Sınırdaki yerler (Everest, K2, Niagara) karışmasın diye o komşu ülkeler şık olmaz.
+const AMB={us:['ca'],ca:['us'],cn:['np','pk'],np:['cn'],pk:['cn']};
+function sameStart(a,b){return a.toLowerCase().slice(0,4)===b.toLowerCase().slice(0,4)}
+function flagURL(id){const s=3,cv2=mkCanvas(FW*s,FH*s),keep=ctx;ctx=cv2.getContext('2d');try{ctx.scale(s,s);ctx.beginPath();ctx.rect(0,0,FW,FH);ctx.clip();drawFlag(id)}finally{ctx=keep}return cv2.toDataURL()}
 function makeQuiz(c,seed){
   const r=mulberry32(seed),sh=a=>{for(let i=a.length-1;i>0;i--){const j=Math.floor(r()*(i+1));[a[i],a[j]]=[a[j],a[i]]}return a};
-  const pool=[];
-  if(CAP[c.id])pool.push(()=>({q:tx('qCap',{c:cname(c)}),a:pick(CAP[c.id]),w:sh(COUNTRIES.filter(o=>o.id!==c.id&&CAP[o.id])).slice(0,2).map(o=>pick(CAP[o.id]))}));
-  if(PLACEQ.includes(c.id))pool.push(()=>({q:tx('qPlace',{p:placeName(c).replace(' · ',', ')}),a:cname(c),w:sh(COUNTRIES.filter(o=>o.id!==c.id&&o.cont!=='po')).slice(0,2).map(cname)}));
-  if(c.cont!=='po')pool.push(()=>({q:tx('qCont',{c:cname(c)}),a:tx('ct_'+c.cont),w:sh(['eu','as','af','na','sa','oc'].filter(k=>k!==c.cont)).slice(0,2).map(k=>tx('ct_'+k))}));
-  (QX[c.id]||[]).forEach(x=>pool.push(()=>({q:pick(x[0]),a:pick(x[1]),w:[pick(x[2]),pick(x[3])]})));
-  return sh(pool).slice(0,2).map(f=>{const o=f();o.opts=sh([o.a,...o.w]);return o});
+  const ok=o=>o.id!==c.id&&o.id!=='aq'&&!(AMB[c.id]||[]).includes(o.id);
+  const near=f=>sh(COUNTRIES.filter(o=>ok(o)&&o.cont===c.cont&&f(o))).concat(sh(COUNTRIES.filter(o=>ok(o)&&o.cont!==c.cont&&f(o))));
+  const cn=cname(c),pool=[],add=(k,f)=>pool.push({k,f}),ccap=CAP[c.id]&&pick(CAP[c.id]);
+  if(ccap&&!sameStart(ccap,cn)){
+    add('cap',()=>({q:tx('qCap',{c:cn}),a:ccap,w:near(o=>CAP[o.id]).map(o=>pick(CAP[o.id]))}));
+    add('caprev',()=>({q:tx('qCapRev',{p:ccap}),a:cn,w:near(()=>true).map(cname)}));
+  }
+  add('flag',()=>({q:tx('qFlag'),flag:c.id,a:cn,w:near(()=>true).map(cname)}));
+  add('flagpick',()=>({q:tx('qFlagPick',{c:cn}),flags:true,a:c.id,w:near(()=>true).map(o=>o.id)}));
+  if(PLACEQ.includes(c.id)){
+    const pn=o=>placeName(o).replace(' · ',', ');
+    add('place',()=>({q:tx('qPlace',{p:pn(c)}),a:cn,w:near(o=>o.cont!=='po').map(cname)}));
+    add('in',()=>({q:tx('qIn',{c:cn}),a:pn(c),w:near(o=>PLACEQ.includes(o.id)).map(pn)}));
+  }
+  // yarımküre: ekvatora yakın (|enlem|<8) ülkeler ne doğru ne yanlış şık olur
+  if(Math.abs(c.lat)>=8){const south=c.lat<0;add('hemi',()=>({q:tx(south?'qSouth':'qNorth'),a:cn,w:near(o=>o.id!=='aq'&&Math.abs(o.lat)>=8&&(o.lat<0)!==south).map(cname)}))}
+  (QX[c.id]||[]).forEach((x,n)=>add('qx'+n,()=>({q:pick(x[0]),a:pick(x[1]),w:[pick(x[2]),pick(x[3])]})));
+  if(pool.length<4&&c.cont!=='po')add('cont',()=>({q:tx('qCont',{c:cn}),a:tx('ct_'+c.cont),w:sh(['eu','as','af','na','sa','oc'].filter(k=>k!==c.cont)).map(k=>tx('ct_'+k))}));
+  // bir önceki açılışta sorulan türler sona alınır: aynı ülkede art arda aynı soru tipi gelmesin
+  const sv=save[c.id]||(save[c.id]={}),last=sv.lastQ||[],fresh=sh(pool.filter(e=>!last.includes(e.k))),seen=sh(pool.filter(e=>last.includes(e.k)));
+  const chosen=fresh.concat(seen).slice(0,2);sv.lastQ=chosen.map(e=>e.k);persist();
+  return chosen.map(e=>e.f).map(f=>{const o=f();o.w=[...new Set(o.w)].filter(x=>x!==o.a).slice(0,3);o.opts=sh([o.a,...o.w]);o.aText=o.flags?cn:o.a;return o});
 }
 function openQuiz(c){
   const s=save[c.id]=Object.assign(save[c.id]||{},{locked:true});s.qn=(s.qn||0)+1;persist();
@@ -1028,21 +1061,24 @@ function openQuiz(c){
   renderQ();
 }
 function renderQ(){
-  const q=quiz.qs[quiz.i],box=$('qOpts');
+  const q=quiz.qs[quiz.i],box=$('qOpts'),im=$('qFlag');
   $('qNum').hidden=false;$('qNum').textContent=tx('qNum',{n:quiz.i+1});$('qText').textContent=q.q;
-  box.innerHTML='';
-  q.opts.forEach(o=>{const b=document.createElement('button');b.className='btn qopt';b.textContent=o;b.onclick=()=>answer(b,o);box.appendChild(b)});
+  if(q.flag){im.src=flagURL(q.flag);im.hidden=false}else im.hidden=true;
+  box.innerHTML='';box.classList.toggle('flags',!!q.flags);
+  q.opts.forEach((o,k)=>{const b=document.createElement('button');b.className='btn qopt';b.dataset.v=o;
+    if(q.flags){const img=document.createElement('img');img.src=flagURL(o);img.alt='';b.appendChild(img);b.setAttribute('aria-label',String.fromCharCode(65+k))}else b.textContent=o;
+    b.onclick=()=>answer(b,o);box.appendChild(b)});
   box.firstChild.focus({preventScroll:true});
 }
 function answer(btn,o){
   const qz=quiz,q=qz.qs[qz.i],btns=[...$('qOpts').children];
-  btns.forEach(b=>{b.disabled=true;if(b.textContent===q.a)b.classList.add('ok')});
+  btns.forEach(b=>{b.disabled=true;if(b.dataset.v===q.a)b.classList.add('ok')});
   if(o===q.a){SFX.check();setTimeout(()=>{if(quiz!==qz)return;qz.i++;if(qz.i<qz.qs.length)renderQ();else quizEnd(true)},900)}
-  else{btn.classList.add('bad');SFX.die();setTimeout(()=>{if(quiz===qz)quizEnd(false,q.a)},1200)}
+  else{btn.classList.add('bad');SFX.die();setTimeout(()=>{if(quiz===qz)quizEnd(false,q.aText)},1400)}
 }
 function quizEnd(ok,a){
   const c=quiz.c;
-  $('qNum').hidden=true;$('qText').textContent='';$('qOpts').innerHTML='';
+  $('qNum').hidden=true;$('qText').textContent='';$('qOpts').innerHTML='';$('qOpts').classList.remove('flags');$('qFlag').hidden=true;
   if(ok){save[c.id].locked=false;persist();SFX.win();$('qSub').textContent=tx('qWin');$('qGo').textContent=tx('play');$('qGo').onclick=()=>{quiz=null;audio();startLevel(c)}}
   else{$('qSub').textContent=tx('qLose',{a});$('qGo').textContent=tx('qNew');$('qGo').onclick=()=>openQuiz(c)}
   $('qBtns').hidden=false;$('qGo').focus({preventScroll:true});
